@@ -1,0 +1,14 @@
+node_modules/
+.pytest_cache/
+__pycache__/
+*.pyc
+.env
+.env.local
+build/
+dist/
+*.egg-info/
+.DS_Store
+.vscode/settings.json
+lafund.db
+.coverage
+htmlcov/
