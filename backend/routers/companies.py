@@ -1,7 +1,8 @@
 from fastapi import APIRouter, HTTPException, Query
 from typing import Optional
 from datetime import datetime
-import httpx
+
+from services import crunchbase, twitter
 
 router = APIRouter()
 
@@ -29,6 +30,9 @@ async def create_company(name: str, website: Optional[str] = None):
         "website": website,
         "created_at": datetime.now().isoformat(),
         "status": "pending_enrichment",
+        "social_metrics": {},
+        "fundraising": None,
+        "contacts": [],
     }
     companies_db[next_id] = company
     next_id += 1
@@ -49,3 +53,49 @@ async def search_companies(query: str):
     """Search companies by name"""
     results = [c for c in companies_db.values() if query.lower() in c["name"].lower()]
     return {"results": results}
+
+
+@router.post("/{company_id}/enrich-social")
+async def enrich_social_metrics(company_id: int):
+    """Fetch and enrich social media metrics for a company"""
+    if company_id not in companies_db:
+        raise HTTPException(status_code=404, detail="Company not found")
+
+    company = companies_db[company_id]
+
+    try:
+        # Search for launch videos on Twitter
+        twitter_results = await twitter.search_launch_videos(company["name"])
+        company["social_metrics"]["twitter"] = twitter_results
+        company["status"] = "enriched"
+
+        return {
+            "status": "success",
+            "company_id": company_id,
+            "metrics": twitter_results,
+        }
+    except Exception as e:
+        raise HTTPException(
+            status_code=500, detail=f"Error enriching metrics: {str(e)}"
+        )
+
+
+@router.post("/{company_id}/enrich-fundraising")
+async def enrich_fundraising_data(company_id: int):
+    """Fetch fundraising information for a company from Crunchbase"""
+    if company_id not in companies_db:
+        raise HTTPException(status_code=404, detail="Company not found")
+
+    company = companies_db[company_id]
+
+    try:
+        # Search Crunchbase for fundraise info
+        fundraise_data = await crunchbase.search_fundraise(company["name"])
+        company["fundraising"] = fundraise_data
+        company["status"] = "enriched"
+
+        return {"status": "success", "company_id": company_id, "data": fundraise_data}
+    except Exception as e:
+        raise HTTPException(
+            status_code=500, detail=f"Error enriching fundraising: {str(e)}"
+        )
