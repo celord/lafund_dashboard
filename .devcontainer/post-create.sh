@@ -1,6 +1,10 @@
 #!/bin/bash
 set -e
 
+echo "Installing Node.js 18..."
+curl -fsSL https://deb.nodesource.com/setup_18.x | bash -
+apt-get install -y nodejs
+
 echo "Installing Python dependencies..."
 pip install --upgrade pip setuptools wheel
 pip install -r backend/requirements.txt

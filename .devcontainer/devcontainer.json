@@ -1,9 +1,7 @@
 {
   "name": "LaFund Dashboard",
   "image": "mcr.microsoft.com/devcontainers/python:3.11-bullseye",
-  "features": {
-    "ghcr.io/devcontainers/features/node:18": {}
-  },
+  "features": {},
   "forwardPorts": [8000, 3000],
   "portsAttributes": {
     "8000": {

@@ -117,7 +117,20 @@ async def search_founder_by_email(email: str) -> Dict:
         Dict with founder information
     """
     if not settings.APOLLO_API_KEY:
-        return {"status": "demo_mode", "message": "API not configured"}
+        return {
+            "status": "demo_mode",
+            "message": "Apollo API not configured - showing demo data",
+            "email": email,
+            "person": {
+                "name": "Demo Founder",
+                "title": "Founder & CEO",
+                "company_name": "Demo Company",
+                "company_domain": "demo.com",
+                "phone": "+1-555-0100",
+                "linkedin": "https://linkedin.com/in/demo-founder",
+                "twitter": "https://twitter.com/demo_founder",
+            },
+        }
 
     headers = {"Content-Type": "application/json", "X-Api-Key": settings.APOLLO_API_KEY}
 
@@ -166,7 +179,30 @@ async def find_company_decision_makers(company_domain: str) -> Dict:
         List of decision makers with contact info
     """
     if not settings.APOLLO_API_KEY:
-        return {"status": "demo_mode", "message": "API not configured"}
+        return {
+            "status": "demo_mode",
+            "message": "Apollo API not configured - showing demo data",
+            "domain": company_domain,
+            "decision_makers": 2,
+            "people": [
+                {
+                    "name": "John Founder",
+                    "title": "Founder & CEO",
+                    "seniority": "founder",
+                    "email": f"john@{company_domain}",
+                    "phone": "+1-555-0100",
+                    "linkedin": "https://linkedin.com/in/john-founder",
+                },
+                {
+                    "name": "Sarah CTO",
+                    "title": "CTO",
+                    "seniority": "c_suite",
+                    "email": f"sarah@{company_domain}",
+                    "phone": "+1-555-0101",
+                    "linkedin": "https://linkedin.com/in/sarah-cto",
+                },
+            ],
+        }
 
     headers = {"Content-Type": "application/json", "X-Api-Key": settings.APOLLO_API_KEY}
 

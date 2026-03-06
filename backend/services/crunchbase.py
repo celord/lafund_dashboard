@@ -29,19 +29,31 @@ async def search_fundraise(company_name: str) -> Dict:
         # Return mock data for demo
         return {
             "status": "demo_mode",
-            "message": "Crunchbase API not configured",
-            "mock_data": {
-                "company_name": company_name,
-                "latest_round": {
-                    "type": "Series A",
+            "company_id": "demo_uuid_123",
+            "company_name": company_name,
+            "description": f"Demo company - {company_name}",
+            "website": "https://example.com",
+            "country": "US",
+            "founded_year": 2020,
+            "total_funding": 8000000,
+            "stage": "Series A",
+            "fundraises": [
+                {
+                    "round_type": "Series A",
                     "amount": 5000000,
                     "currency": "USD",
                     "announced_date": "2024-01-15",
                     "investors": ["Sequoia Capital", "Y Combinator"],
                 },
-                "total_raised": 8000000,
-                "stage": "Series A",
-            },
+                {
+                    "round_type": "Seed",
+                    "amount": 3000000,
+                    "currency": "USD",
+                    "announced_date": "2023-06-10",
+                    "investors": ["AngelList"],
+                },
+            ],
+            "employee_count": 50,
         }
 
     headers = {
@@ -120,7 +132,19 @@ async def get_company_details(company_id: str) -> Dict:
         Dict with company details
     """
     if not settings.CRUNCHBASE_API_KEY:
-        return {"status": "demo_mode", "message": "API not configured"}
+        return {
+            "status": "demo_mode",
+            "message": "Crunchbase API not configured - showing demo data",
+            "data": {
+                "uuid": company_id,
+                "name": "Demo Company",
+                "description": "A demo company for testing",
+                "website": "https://example.com",
+                "founded_year": 2020,
+                "total_funding_usd": 8000000,
+                "company_stage": "Series A",
+            },
+        }
 
     headers = {"X-Apikey": settings.CRUNCHBASE_API_KEY}
 
@@ -168,7 +192,26 @@ async def get_sector_companies(sector: str, limit: int = 10) -> Dict:
         List of companies in sector
     """
     if not settings.CRUNCHBASE_API_KEY:
-        return {"status": "demo_mode", "message": "API not configured"}
+        return {
+            "status": "demo_mode",
+            "message": "Crunchbase API not configured - showing demo data",
+            "sector": sector,
+            "count": 2,
+            "companies": [
+                {
+                    "uuid": "demo_company_1",
+                    "name": f"Demo {sector} Company 1",
+                    "total_funding_usd": 5000000,
+                    "stage": "Series A",
+                },
+                {
+                    "uuid": "demo_company_2",
+                    "name": f"Demo {sector} Company 2",
+                    "total_funding_usd": 3000000,
+                    "stage": "Seed",
+                },
+            ],
+        }
 
     headers = {"X-Apikey": settings.CRUNCHBASE_API_KEY}
 

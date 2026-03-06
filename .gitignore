@@ -12,3 +12,4 @@ dist/
 lafund.db
 .coverage
 htmlcov/
+venv/

@@ -28,7 +28,39 @@ async def search_launch_videos(company_name: str, handle: Optional[str] = None) 
         Dict with video tweets and engagement metrics
     """
     if not settings.TWITTER_BEARER_TOKEN:
-        return {"error": "Twitter API not configured", "status": "not_configured"}
+        # Return mock data for demo when API is not configured
+        return {
+            "status": "demo_mode",
+            "company": company_name,
+            "message": "Twitter API not configured - showing demo data",
+            "videos_found": 2,
+            "tweets": [
+                {
+                    "id": "demo_tweet_1",
+                    "text": f"Excited to announce {company_name}'s Series A launch! 🚀",
+                    "created_at": "2024-03-01T10:00:00Z",
+                    "author": "demo_user_1",
+                    "author_verified": True,
+                    "likes": 245,
+                    "retweets": 89,
+                    "replies": 23,
+                    "views": 5400,
+                    "url": "https://twitter.com/demo_user_1/status/demo_tweet_1",
+                },
+                {
+                    "id": "demo_tweet_2",
+                    "text": f"Check out {company_name}'s launch video - incredible product! 👏",
+                    "created_at": "2024-03-02T14:30:00Z",
+                    "author": "demo_user_2",
+                    "author_verified": False,
+                    "likes": 156,
+                    "retweets": 45,
+                    "replies": 12,
+                    "views": 3200,
+                    "url": "https://twitter.com/demo_user_2/status/demo_tweet_2",
+                },
+            ],
+        }
 
     headers = {
         "Authorization": f"Bearer {settings.TWITTER_BEARER_TOKEN}",
@@ -112,7 +144,18 @@ async def get_engagement_metrics(tweet_id: str) -> Dict:
         Dict with engagement metrics
     """
     if not settings.TWITTER_BEARER_TOKEN:
-        return {"error": "Twitter API not configured"}
+        # Return demo data when API is not configured
+        return {
+            "status": "demo_mode",
+            "tweet_id": tweet_id,
+            "message": "Twitter API not configured - showing demo data",
+            "likes": 1250,
+            "retweets": 445,
+            "replies": 78,
+            "views": 24500,
+            "created_at": "2024-03-01T10:00:00Z",
+            "last_updated": datetime.now().isoformat(),
+        }
 
     headers = {"Authorization": f"Bearer {settings.TWITTER_BEARER_TOKEN}"}
 
@@ -162,7 +205,30 @@ async def search_company_mention(company_name: str, days_back: int = 7) -> Dict:
         Dict with recent mentions
     """
     if not settings.TWITTER_BEARER_TOKEN:
-        return {"error": "Twitter API not configured"}
+        # Return demo data when API is not configured
+        return {
+            "status": "demo_mode",
+            "company": company_name,
+            "message": "Twitter API not configured - showing demo data",
+            "mentions": 3,
+            "tweets": [
+                {
+                    "id": "mention_1",
+                    "text": f"{company_name} raises Series A funding",
+                    "created_at": "2024-03-01T10:00:00Z",
+                },
+                {
+                    "id": "mention_2",
+                    "text": f"Great news from {company_name} today!",
+                    "created_at": "2024-02-28T15:30:00Z",
+                },
+                {
+                    "id": "mention_3",
+                    "text": f"{company_name} announces major partnership",
+                    "created_at": "2024-02-27T09:15:00Z",
+                },
+            ],
+        }
 
     headers = {"Authorization": f"Bearer {settings.TWITTER_BEARER_TOKEN}"}
 

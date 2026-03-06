@@ -1,9 +1,11 @@
 from fastapi import APIRouter, HTTPException, Query
 from typing import Optional
 from datetime import datetime
+import logging
 
 from services import crunchbase, twitter
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # In-memory storage for demo (replace with database in production)
@@ -75,6 +77,9 @@ async def enrich_social_metrics(company_id: int):
             "metrics": twitter_results,
         }
     except Exception as e:
+        logger.error(
+            f"Error enriching social metrics for company {company_id}", exc_info=True
+        )
         raise HTTPException(
             status_code=500, detail=f"Error enriching metrics: {str(e)}"
         )
@@ -96,6 +101,9 @@ async def enrich_fundraising_data(company_id: int):
 
         return {"status": "success", "company_id": company_id, "data": fundraise_data}
     except Exception as e:
+        logger.error(
+            f"Error enriching fundraising data for company {company_id}", exc_info=True
+        )
         raise HTTPException(
             status_code=500, detail=f"Error enriching fundraising: {str(e)}"
         )
