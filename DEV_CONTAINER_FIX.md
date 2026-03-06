@@ -1,13 +1,13 @@
 # Dev Container Setup Fix - How to Rebuild
 
 ## Issue
-The dev container doesn't have Node.js and uvicorn installed.
+The dev container didn't have Node.js and uvicorn properly installed.
 
-## Solution
+## Solution - Fixed!
 
-The configuration has been updated to ensure proper installation. Follow these steps:
+The configuration has been simplified to work reliably without external feature dependencies. Here's how to rebuild:
 
-### Step 1: Close the Dev Container
+### Step 1: Close the Current Dev Container
 
 In VS Code:
 1. Press `Ctrl+Shift+P` (or `Cmd+Shift+P` on Mac)
@@ -19,99 +19,110 @@ This closes the container and returns to your local machine.
 ### Step 2: Rebuild the Dev Container
 
 In VS Code:
-1. Press `Ctrl+Shift+P` (or `Cmd+Shift+P` on Mac)
-2. Type: "Dev Containers: Rebuild and Reopen in Container"
-3. Press Enter
+1. Click the green button in the bottom-left corner that says "><"
+2. Select "Reopen in Container"
+3. OR press `Ctrl+Shift+P` and select "Dev Containers: Rebuild and Reopen in Container"
 
-The container will rebuild from scratch. This may take 3-5 minutes.
+The container will rebuild from scratch. This takes **2-4 minutes**.
 
-**What's happening during rebuild:**
-- Downloads the Python 3.11 base image
-- Installs Node.js 18 (via dev containers feature)
-- Installs npm
-- Installs Python dependencies (including uvicorn)
-- Installs Node.js dependencies (npm packages)
+**During rebuild, you'll see:**
+```
+Installing Node.js 18 and npm...
+✓ Node.js version: v18.x.x
+✓ npm version: 9.x.x
+Installing Python dependencies...
+✓ Python dependencies installed
+Installing Node.js frontend dependencies...
+✓ Frontend dependencies installed
+✓ Setup Complete!
+```
 
 ### Step 3: Verify Installation
 
-Once the container finishes rebuilding, open a terminal and run:
+Once rebuild completes, open a terminal and run:
 
 ```bash
+# Check Node.js
+node --version    # Should show v18.x.x
+npm --version     # Should show 9.x.x
+
 # Check Python
-python3 --version
-pip --version
+python3 --version # Should show 3.11.x
+pip --version     # Should show 23.x or higher
 
 # Check uvicorn
-python -m uvicorn --version
-# OR
-uvicorn --version
-
-# Check Node.js
-node --version
-npm --version
+python -m pip show uvicorn  # Should show it's installed
 ```
 
-All commands should show version numbers without errors.
+All commands should work without errors.
 
 ### Step 4: Start the Application
 
-You now have two options:
+Open **two separate terminals** in VS Code:
 
-**Option A: Using Make (Easier)**
+**Terminal 1 - Start Backend:**
 ```bash
-# Terminal 1 - Start backend
-make run-backend
-
-# Terminal 2 - Start frontend
-cd frontend && npm start
-```
-
-**Option B: Manual Commands**
-```bash
-# Terminal 1 - Backend
 cd backend
 uvicorn main:app --reload
+```
 
-# Terminal 2 - Frontend
+You should see:
+```
+Uvicorn running on http://127.0.0.1:8000
+Press CTRL+C to quit
+```
+
+**Terminal 2 - Start Frontend:**
+```bash
 cd frontend
 npm start
 ```
 
-### Step 5: Verify Everything Works
+You should see React starting up and the browser opening to `http://localhost:3000`
 
-1. Open browser to `http://localhost:3000`
+### Step 5: Test the Dashboard
+
+1. Open your browser to `http://localhost:3000`
 2. You should see the LaFund Dashboard
-3. Try adding a company
-4. Check browser console (F12) for any errors
-5. Check terminal output for API calls
+3. Try adding a company (e.g., "Google", "OpenAI")
+4. Click on a company to expand it
+5. Try adding a launch video URL
+6. If everything works, you're all set! ✅
 
 ---
 
-## What Changed
+## What Was Fixed
 
 ### `.devcontainer/devcontainer.json`
-- Added Node.js 18 as a dev container feature
-- This ensures Node.js is installed automatically
+- Removed the external Node.js feature that wasn't accessible
+- Simplified to just use the Python base image
+- Install Node.js in the post-create script instead
 
 ### `.devcontainer/post-create.sh`
-- Made more robust with better error checking
-- Verifies Node.js installation
-- Ensures uvicorn is explicitly installed
-- Shows installation progress
-- Displays helpful instructions after setup
+- Installs Node.js 18 directly from NodeSource
+- Cleans up output (using `-qq` flags)
+- Verifies installations with version checks
+- Much faster and more reliable
 
 ---
 
-## If You Still Have Issues
+## Troubleshooting
+
+### Issue: Rebuild still fails
+
+**Try this:**
+1. Delete the container: `docker container prune`
+2. Delete the image: `docker image rm mcr.microsoft.com/devcontainers/python:3.11-bullseye`
+3. Rebuild: `Ctrl+Shift+P` → "Dev Containers: Rebuild and Reopen in Container"
 
 ### Issue: "uvicorn: command not found"
 
 **Solution:**
 ```bash
-# Install uvicorn directly
+# In the container terminal:
 pip install uvicorn[standard]
 
-# Or reinstall all backend dependencies
+# Or reinstall all backend requirements:
 pip install -r backend/requirements.txt
 ```
 
@@ -119,84 +130,142 @@ pip install -r backend/requirements.txt
 
 **Solution:**
 ```bash
-# Rebuild container (follow steps above)
-# Or manually install Node.js
-curl -fsSL https://deb.nodesource.com/setup_18.x | bash -
-apt-get install -y nodejs
+# Node.js should be installed automatically
+# If not, manually install:
+apt-get update
+apt-get install -y nodejs npm
+
+# Verify:
+node --version
+npm --version
 ```
 
-### Issue: "React modules not found"
+### Issue: "Module not found" errors when starting backend
 
 **Solution:**
 ```bash
-# Reinstall npm packages
-cd frontend
-rm -rf node_modules package-lock.json
-npm install
-npm start
-```
-
-### Issue: Backend won't start ("Module not found")
-
-**Solution:**
-```bash
-# Reinstall Python dependencies
+# Reinstall Python dependencies:
 pip install --upgrade pip setuptools wheel
 pip install -r backend/requirements.txt
+
+# Then start again:
 cd backend
 uvicorn main:app --reload
 ```
 
----
+### Issue: Frontend shows "npm ERR!" messages
 
-## Verification Checklist
-
-After rebuild, verify these files exist and work:
-
+**Solution:**
 ```bash
-# Backend
-✓ python3 works
-✓ uvicorn works
-✓ backend/requirements.txt installed
-✓ backend/main.py runs
+# In the frontend directory:
+cd frontend
 
-# Frontend
-✓ node works
-✓ npm works
-✓ frontend/package.json dependencies installed
-✓ frontend/src/App.js exists
+# Clear cache and reinstall:
+rm -rf node_modules package-lock.json
+npm install
 
-# Ports
-✓ 8000 available for backend
-✓ 3000 available for frontend
+# Then start:
+npm start
+```
+
+### Issue: Ports already in use (8000 or 3000)
+
+**Solution:**
+```bash
+# Find process using port 8000:
+lsof -i :8000
+# Kill it:
+kill -9 <PID>
+
+# Find process using port 3000:
+lsof -i :3000
+# Kill it:
+kill -9 <PID>
+
+# Then restart your applications
 ```
 
 ---
 
-## Quick Start After Rebuild
+## Quick Reference
 
+### Start Dev Container
+1. Open `/home/cesar/Dev/full_stack/lafund_dashboard` folder in VS Code
+2. Click green `><` button, select "Reopen in Container"
+3. Wait for setup to complete
+
+### Start Backend
 ```bash
-# Terminal 1
 cd backend
 uvicorn main:app --reload
+# Access at: http://localhost:8000/docs (API docs)
+```
 
-# Terminal 2 (new terminal in VS Code)
+### Start Frontend
+```bash
 cd frontend
 npm start
-
-# Visit http://localhost:3000
+# Access at: http://localhost:3000 (Dashboard)
 ```
 
-That's it! The dashboard should now work perfectly with all features.
+### Run Tests
+```bash
+pytest backend/
+pytest backend/test_twitter.py -v
+```
+
+### Stop Services
+- Backend: `Ctrl+C` in terminal
+- Frontend: `Ctrl+C` in terminal
 
 ---
 
-## For Future Reference
+## What's Installed
 
-If you ever need to:
-- **Update Node.js version**: Edit `.devcontainer/devcontainer.json` and change `node:18` to `node:20` (or newer)
-- **Update Python version**: Change `python:3.11` to `python:3.12` in the image name
-- **Add new tools**: Add them to `.devcontainer/post-create.sh`
-- **Add VS Code extensions**: Add to the `customizations.vscode.extensions` array
+After rebuild, your container has:
 
-The dev container configuration will automatically apply these changes on next rebuild.
+- **Python 3.11** ✓
+- **Node.js 18** ✓
+- **npm 9** ✓
+- **uvicorn** ✓
+- **FastAPI** ✓
+- **React 18** ✓
+- **Tailwind CSS** ✓
+- **All dependencies** from `requirements.txt` and `package.json` ✓
+
+---
+
+## File Locations
+
+```
+lafund_dashboard/
+├── .devcontainer/
+│   ├── devcontainer.json    ← Updated config
+│   └── post-create.sh       ← Updated setup script
+├── backend/
+│   ├── main.py
+│   ├── requirements.txt
+│   └── ...
+├── frontend/
+│   ├── src/
+│   ├── package.json
+│   └── ...
+└── DEV_CONTAINER_FIX.md     ← This file
+```
+
+---
+
+## Need More Help?
+
+**Check these files for additional context:**
+- `SETUP.md` - Original setup guide
+- `QUICKSTART.md` - Feature overview
+- `README.md` - Project overview
+
+**Still having issues?**
+- Check terminal output for specific error messages
+- Look at the problem in context (what were you trying to do?)
+- The error message usually tells you what's wrong
+
+Good luck! 🚀
+

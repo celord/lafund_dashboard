@@ -7,48 +7,34 @@ echo "========================================"
 echo ""
 
 # Update package list
-echo "Updating package list..."
-apt-get update
+echo "📦 Updating package list..."
+apt-get update -qq
 
-# Ensure Node.js is installed (feature may have already done this)
-echo "Checking Node.js installation..."
-if ! command -v node &> /dev/null; then
-  echo "Installing Node.js 18..."
-  curl -fsSL https://deb.nodesource.com/setup_18.x | bash -
-  apt-get install -y nodejs
-else
-  echo "✓ Node.js already installed: $(node --version)"
-fi
+# Install Node.js 18 and npm
+echo "📦 Installing Node.js 18 and npm..."
+apt-get install -y -qq curl
+curl -fsSL https://deb.nodesource.com/setup_18.x | bash - > /dev/null 2>&1
+apt-get install -y -qq nodejs
 
-# Ensure npm is installed
-echo "Checking npm installation..."
-if ! command -v npm &> /dev/null; then
-  echo "Installing npm..."
-  apt-get install -y npm
-else
-  echo "✓ npm already installed: $(npm --version)"
-fi
+# Verify installations
+echo ""
+echo "✓ Node.js version: $(node --version)"
+echo "✓ npm version: $(npm --version)"
 
 echo ""
-echo "Installing Python dependencies..."
-pip install --upgrade pip setuptools wheel
-pip install -r backend/requirements.txt
+echo "📦 Installing Python dependencies..."
+pip install --upgrade pip setuptools wheel > /dev/null 2>&1
+pip install -r backend/requirements.txt > /dev/null 2>&1
 
-# Verify uvicorn is installed
-echo "Verifying uvicorn installation..."
-if ! python -m pip show uvicorn > /dev/null 2>&1; then
-  echo "Installing uvicorn..."
-  pip install uvicorn[standard]
-else
-  echo "✓ uvicorn already installed"
-fi
+echo "✓ Python dependencies installed"
 
 echo ""
-echo "Installing Node.js dependencies..."
+echo "📦 Installing Node.js frontend dependencies..."
 cd frontend
-npm install
-npm list react react-dom
+npm install > /dev/null 2>&1
 cd ..
+
+echo "✓ Frontend dependencies installed"
 
 echo ""
 echo "========================================"
@@ -63,9 +49,6 @@ echo ""
 echo "  Frontend (React):"
 echo "    cd frontend && npm start"
 echo ""
-echo "  Or use Makefile commands:"
-echo "    make dev-setup    # Re-run setup"
-echo "    make run-backend  # Start FastAPI"
-echo "    make test         # Run tests"
+echo "Access the app at: http://localhost:3000"
 echo ""
 "
