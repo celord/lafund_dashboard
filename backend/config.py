@@ -13,6 +13,8 @@ class Settings:
     TWITTER_API_KEY = os.getenv("TWITTER_API_KEY", "")
     TWITTER_API_SECRET = os.getenv("TWITTER_API_SECRET", "")
     APOLLO_API_KEY = os.getenv("APOLLO_API_KEY", "")
+    LINKEDIN_API_KEY = os.getenv("LINKEDIN_API_KEY", "")
+    CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY", "")
 
     # Application
     DEBUG = os.getenv("DEBUG", "False") == "True"

@@ -1,9 +1,10 @@
 from fastapi import APIRouter, HTTPException, Query
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime
 import logging
+import re
 
-from services import crunchbase, twitter
+from services import crunchbase, twitter, linkedin
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -11,6 +12,15 @@ router = APIRouter()
 # In-memory storage for demo (replace with database in production)
 companies_db = {}
 next_id = 1
+
+
+def extract_tweet_id_from_url(url: str) -> Optional[str]:
+    """
+    Extract tweet ID from X/Twitter URL
+    Handles formats like: https://x.com/user/status/1234567890
+    """
+    match = re.search(r"/status/(\d+)", url)
+    return match.group(1) if match else None
 
 
 @router.get("/")
@@ -107,3 +117,168 @@ async def enrich_fundraising_data(company_id: int):
         raise HTTPException(
             status_code=500, detail=f"Error enriching fundraising: {str(e)}"
         )
+
+
+@router.post("/launch-video/analyze")
+async def analyze_launch_video(
+    url: str = Query(..., description="Launch video URL from X or LinkedIn"),
+):
+    """
+    Analyze a specific launch video URL and extract metrics
+
+    Args:
+        url: The full URL to the launch video (X or LinkedIn)
+
+    Returns:
+        Dict with video metrics and engagement data
+    """
+    try:
+        # Check if it's an X/Twitter URL
+        if "x.com" in url or "twitter.com" in url:
+            tweet_id = extract_tweet_id_from_url(url)
+            if not tweet_id:
+                raise HTTPException(
+                    status_code=400, detail="Invalid X/Twitter URL format"
+                )
+
+            metrics = await twitter.get_tweet_by_id(tweet_id)
+            return {
+                "status": "success",
+                "platform": "x",
+                "url": url,
+                "metrics": metrics,
+            }
+
+        # Check if it's a LinkedIn URL
+        elif "linkedin.com" in url:
+            # LinkedIn post IDs are in different formats
+            # Extract the post ID from the URL
+            match = re.search(r"activity-(\d+)", url) or re.search(
+                r"posts/([A-Za-z0-9-_]+)", url
+            )
+            if not match:
+                raise HTTPException(
+                    status_code=400, detail="Invalid LinkedIn URL format"
+                )
+
+            post_id = match.group(1)
+            metrics = await linkedin.get_post_metrics(post_id)
+            return {
+                "status": "success",
+                "platform": "linkedin",
+                "url": url,
+                "metrics": metrics,
+            }
+
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="URL must be from X (x.com/twitter.com) or LinkedIn",
+            )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error analyzing launch video: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error analyzing video: {str(e)}")
+
+
+@router.post("/{company_id}/add-launch-videos")
+async def add_launch_videos(
+    company_id: int,
+    video_urls: List[str] = Query(..., description="List of launch video URLs"),
+):
+    """
+    Add multiple launch video URLs to a company and fetch metrics
+
+    Args:
+        company_id: The company ID
+        video_urls: List of launch video URLs
+
+    Returns:
+        Dict with all video metrics aggregated
+    """
+    if company_id not in companies_db:
+        raise HTTPException(status_code=404, detail="Company not found")
+
+    company = companies_db[company_id]
+
+    try:
+        # Initialize or update videos list
+        if "launch_videos" not in company:
+            company["launch_videos"] = []
+
+        video_metrics = []
+
+        for url in video_urls:
+            try:
+                # Check if it's an X/Twitter URL
+                if "x.com" in url or "twitter.com" in url:
+                    tweet_id = extract_tweet_id_from_url(url)
+                    if tweet_id:
+                        metrics = await twitter.get_tweet_by_id(tweet_id)
+                        video_metrics.append(
+                            {
+                                "url": url,
+                                "platform": "x",
+                                "metrics": metrics,
+                                "added_at": datetime.now().isoformat(),
+                            }
+                        )
+
+                # Check if it's a LinkedIn URL
+                elif "linkedin.com" in url:
+                    match = re.search(r"activity-(\d+)", url) or re.search(
+                        r"posts/([A-Za-z0-9-_]+)", url
+                    )
+                    if match:
+                        post_id = match.group(1)
+                        metrics = await linkedin.get_post_metrics(post_id)
+                        video_metrics.append(
+                            {
+                                "url": url,
+                                "platform": "linkedin",
+                                "metrics": metrics,
+                                "added_at": datetime.now().isoformat(),
+                            }
+                        )
+
+            except Exception as e:
+                logger.warning(f"Error processing URL {url}: {str(e)}")
+                video_metrics.append(
+                    {
+                        "url": url,
+                        "error": str(e),
+                        "added_at": datetime.now().isoformat(),
+                    }
+                )
+
+        company["launch_videos"] = video_metrics
+        company["status"] = "videos_added"
+
+        # Calculate aggregate metrics
+        total_likes = sum(
+            v.get("metrics", {}).get("likes", 0)
+            for v in video_metrics
+            if "metrics" in v
+        )
+        total_views = sum(
+            v.get("metrics", {}).get("views", 0)
+            for v in video_metrics
+            if "metrics" in v
+        )
+
+        return {
+            "status": "success",
+            "company_id": company_id,
+            "videos_processed": len(video_metrics),
+            "total_likes": total_likes,
+            "total_views": total_views,
+            "videos": video_metrics,
+        }
+
+    except Exception as e:
+        logger.error(
+            f"Error adding launch videos for company {company_id}", exc_info=True
+        )
+        raise HTTPException(status_code=500, detail=f"Error adding videos: {str(e)}")

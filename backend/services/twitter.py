@@ -265,3 +265,90 @@ async def search_company_mention(company_name: str, days_back: int = 7) -> Dict:
 
     except Exception as e:
         raise TwitterAPIError(f"Error searching mentions: {str(e)}")
+
+
+async def get_tweet_by_id(tweet_id: str) -> Dict:
+    """
+    Get a specific tweet by ID from X/Twitter
+
+    Args:
+        tweet_id: The tweet ID (from URL like x.com/user/status/TWEET_ID)
+
+    Returns:
+        Dict with tweet data and metrics
+    """
+    if not settings.TWITTER_BEARER_TOKEN:
+        # Return mock data for demo
+        return {
+            "status": "demo_mode",
+            "tweet_id": tweet_id,
+            "message": "Twitter API not configured - showing demo data",
+            "id": tweet_id,
+            "text": "Check out our amazing launch video! 🚀",
+            "created_at": "2024-03-01T10:00:00Z",
+            "author": "demo_user",
+            "author_verified": True,
+            "likes": 892,
+            "retweets": 234,
+            "replies": 45,
+            "views": 12500,
+            "url": f"https://x.com/demo_user/status/{tweet_id}",
+        }
+
+    headers = {
+        "Authorization": f"Bearer {settings.TWITTER_BEARER_TOKEN}",
+        "User-Agent": "LaFund-Dashboard/1.0",
+    }
+
+    params = {
+        "tweet.fields": "public_metrics,created_at,author_id",
+        "expansions": "author_id",
+        "user.fields": "username,verified",
+    }
+
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"https://api.twitter.com/2/tweets/{tweet_id}",
+                headers=headers,
+                params=params,
+                timeout=10.0,
+            )
+
+            if response.status_code != 200:
+                # Return demo data if tweet not found
+                return {
+                    "status": "not_found",
+                    "tweet_id": tweet_id,
+                    "message": f"Tweet {tweet_id} not found",
+                }
+
+            data = response.json()
+            tweet = data.get("data", {})
+            includes = data.get("includes", {})
+            users = {u["id"]: u for u in includes.get("users", [])}
+
+            author = users.get(tweet.get("author_id"), {})
+            metrics = tweet.get("public_metrics", {})
+
+            return {
+                "status": "success",
+                "id": tweet["id"],
+                "text": tweet.get("text"),
+                "created_at": tweet.get("created_at"),
+                "author": author.get("username"),
+                "author_verified": author.get("verified", False),
+                "likes": metrics.get("like_count", 0),
+                "retweets": metrics.get("retweet_count", 0),
+                "replies": metrics.get("reply_count", 0),
+                "views": metrics.get("impression_count", 0),
+                "url": f"https://x.com/{author.get('username', 'user')}/status/{tweet['id']}",
+                "tweet_id": tweet_id,
+            }
+
+    except asyncio.TimeoutError:
+        raise TwitterAPIError("Twitter API request timed out")
+    except httpx.RequestError as e:
+        raise TwitterAPIError(f"Request error: {str(e)}")
+    except Exception as e:
+        raise TwitterAPIError(f"Error getting tweet: {str(e)}")

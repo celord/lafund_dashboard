@@ -9,6 +9,9 @@ function DashboardTable({ refreshTrigger }) {
   const [selectedCompany, setSelectedCompany] = useState(null);
   const [enriching, setEnriching] = useState(null);
   const [draftMessage, setDraftMessage] = useState(null);
+  const [expandedCompanyId, setExpandedCompanyId] = useState(null);
+  const [launchVideoUrl, setLaunchVideoUrl] = useState('');
+  const [addingVideo, setAddingVideo] = useState(null);
 
   useEffect(() => {
     fetchCompanies();
@@ -53,10 +56,40 @@ function DashboardTable({ refreshTrigger }) {
     setEnriching(null);
   };
 
+  const addLaunchVideo = async (company) => {
+    if (!launchVideoUrl.trim()) {
+      alert('Please enter a valid URL');
+      return;
+    }
+
+    setAddingVideo(company.id);
+    try {
+      const response = await axios.post(
+        `${API_BASE}/companies/${company.id}/add-launch-videos`,
+        {},
+        { params: { video_urls: [launchVideoUrl] } }
+      );
+
+      const updated = {
+        ...company,
+        launch_videos: response.data.videos,
+        status: 'videos_added'
+      };
+      setCompanies(companies.map(c => c.id === company.id ? updated : c));
+      setLaunchVideoUrl('');
+      alert(`Added launch video! Total likes: ${response.data.total_likes}`);
+    } catch (error) {
+      console.error('Error adding video:', error);
+      alert('Failed to add launch video');
+    }
+    setAddingVideo(null);
+  };
+
   const generateDMDraft = async (company) => {
     try {
-      const likes = Math.floor(Math.random() * 150);
-      const views = Math.floor(Math.random() * 2000);
+      const likes = company.launch_videos?.[0]?.metrics?.likes || Math.floor(Math.random() * 150);
+      const views = company.launch_videos?.[0]?.metrics?.views || Math.floor(Math.random() * 2000);
+      const amountRaised = company.fundraising?.total_funding || 2500000;
       
       const response = await axios.post(`${API_BASE}/drafts/generate`, {
         company_id: company.id,
@@ -65,7 +98,7 @@ function DashboardTable({ refreshTrigger }) {
           company_name: company.name,
           likes: likes,
           views: views,
-          amount_raised: 2500000,
+          amount_raised: amountRaised,
           product_name: 'their product'
         }
       });
@@ -76,6 +109,39 @@ function DashboardTable({ refreshTrigger }) {
       console.error('Error generating draft:', error);
       alert('Failed to generate DM draft');
     }
+  };
+
+  const getTotalEngagementMetrics = (company) => {
+    if (!company.launch_videos || company.launch_videos.length === 0) {
+      return { likes: 0, views: 0, videos: 0 };
+    }
+
+    let totalLikes = 0;
+    let totalViews = 0;
+
+    company.launch_videos.forEach(video => {
+      if (video.metrics) {
+        totalLikes += video.metrics.likes || 0;
+        totalViews += video.metrics.views || 0;
+      }
+    });
+
+    return {
+      likes: totalLikes,
+      views: totalViews,
+      videos: company.launch_videos.length
+    };
+  };
+
+  const formatFundingAmount = (amount) => {
+    if (!amount) return 'Not disclosed';
+    if (amount >= 1000000) {
+      return `$${(amount / 1000000).toFixed(1)}M`;
+    }
+    if (amount >= 1000) {
+      return `$${(amount / 1000).toFixed(0)}K`;
+    }
+    return `$${amount}`;
   };
 
   if (draftMessage) {
@@ -139,64 +205,180 @@ function DashboardTable({ refreshTrigger }) {
         ) : companies.length === 0 ? (
           <p className="text-gray-500">No companies added yet. Add one above to get started!</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse border border-gray-300">
-              <thead className="bg-gray-100">
-                <tr>
-                  <th className="border border-gray-300 px-4 py-2 text-left">Company</th>
-                  <th className="border border-gray-300 px-4 py-2 text-left">Status</th>
-                  <th className="border border-gray-300 px-4 py-2 text-left">Social Engagement</th>
-                  <th className="border border-gray-300 px-4 py-2 text-left">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {companies.map((company) => (
-                  <tr key={company.id} className="hover:bg-gray-50">
-                    <td className="border border-gray-300 px-4 py-2 font-semibold">{company.name}</td>
-                    <td className="border border-gray-300 px-4 py-2">
-                      <span className={`px-2 py-1 rounded text-sm ${
-                        company.status === 'enriched' 
-                          ? 'bg-green-100 text-green-800' 
-                          : 'bg-yellow-100 text-yellow-800'
-                      }`}>
-                        {company.status}
-                      </span>
-                    </td>
-                    <td className="border border-gray-300 px-4 py-2 text-sm">
-                      {company.social_metrics?.twitter ? (
-                        <div className="space-y-1">
-                          <div>Tweets found: {company.social_metrics.twitter.videos_found || 0}</div>
+          <div className="space-y-4">
+            {companies.map((company) => {
+              const metrics = getTotalEngagementMetrics(company);
+              const fundingAmount = company.fundraising?.total_funding;
+              const isExpanded = expandedCompanyId === company.id;
+
+              return (
+                <div key={company.id} className="border border-gray-300 rounded-lg overflow-hidden">
+                  {/* Company Header */}
+                  <div 
+                    className="bg-gradient-to-r from-blue-50 to-indigo-50 p-4 cursor-pointer hover:bg-gradient-to-r hover:from-blue-100 hover:to-indigo-100 transition"
+                    onClick={() => setExpandedCompanyId(isExpanded ? null : company.id)}
+                  >
+                    <div className="flex justify-between items-center">
+                      <div className="flex-1">
+                        <h3 className="text-lg font-bold text-gray-800">{company.name}</h3>
+                        <p className="text-sm text-gray-600">{company.website || 'No website'}</p>
+                      </div>
+
+                      {/* Metrics Display */}
+                      <div className="grid grid-cols-3 gap-6 ml-6">
+                        <div className="text-center">
+                          <div className="text-2xl font-bold text-red-600">{metrics.likes}</div>
+                          <div className="text-xs text-gray-600 uppercase tracking-wide">Likes</div>
                         </div>
-                      ) : (
-                        <span className="text-gray-400">Not enriched</span>
+                        <div className="text-center">
+                          <div className="text-2xl font-bold text-blue-600">{metrics.views.toLocaleString()}</div>
+                          <div className="text-xs text-gray-600 uppercase tracking-wide">Views</div>
+                        </div>
+                        <div className="text-center">
+                          <div className="text-2xl font-bold text-green-600">{formatFundingAmount(fundingAmount)}</div>
+                          <div className="text-xs text-gray-600 uppercase tracking-wide">Raised</div>
+                        </div>
+                      </div>
+
+                      {/* Status Badge */}
+                      <div className="ml-4">
+                        <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                          company.status === 'enriched' 
+                            ? 'bg-green-100 text-green-800' 
+                            : company.status === 'videos_added'
+                            ? 'bg-blue-100 text-blue-800'
+                            : 'bg-yellow-100 text-yellow-800'
+                        }`}>
+                          {company.status}
+                        </span>
+                      </div>
+
+                      {/* Expand Icon */}
+                      <span className="text-gray-600 ml-4 font-bold text-xl">
+                        {isExpanded ? '▼' : '▶'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Expanded Content */}
+                  {isExpanded && (
+                    <div className="p-4 bg-gray-50 border-t border-gray-300 space-y-4">
+                      {/* Action Buttons */}
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => enrichSocialMetrics(company)}
+                          disabled={enriching === company.id}
+                          className="flex-1 bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 disabled:bg-gray-400 font-semibold"
+                        >
+                          {enriching === company.id ? '⟳ Enriching...' : '🔍 Search Social'}
+                        </button>
+                        <button
+                          onClick={() => enrichFundraising(company)}
+                          disabled={enriching === company.id}
+                          className="flex-1 bg-purple-500 text-white px-4 py-2 rounded hover:bg-purple-600 disabled:bg-gray-400 font-semibold"
+                        >
+                          {enriching === company.id ? '⟳ Searching...' : '💰 Search Funding'}
+                        </button>
+                        <button
+                          onClick={() => generateDMDraft(company)}
+                          className="flex-1 bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600 font-semibold"
+                        >
+                          📝 Generate DM
+                        </button>
+                      </div>
+
+                      {/* Add Launch Video Section */}
+                      <div className="bg-white p-4 rounded border border-gray-300">
+                        <h4 className="font-bold mb-2 text-gray-800">Add Launch Video URL</h4>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={launchVideoUrl}
+                            onChange={(e) => setLaunchVideoUrl(e.target.value)}
+                            placeholder="https://x.com/user/status/... or https://linkedin.com/..."
+                            className="flex-1 px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                          <button
+                            onClick={() => addLaunchVideo(company)}
+                            disabled={addingVideo === company.id}
+                            className="bg-indigo-500 text-white px-4 py-2 rounded hover:bg-indigo-600 disabled:bg-gray-400 font-semibold"
+                          >
+                            {addingVideo === company.id ? '⟳ Adding...' : '+ Add'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Launch Videos Display */}
+                      {company.launch_videos && company.launch_videos.length > 0 && (
+                        <div className="bg-white p-4 rounded border border-gray-300">
+                          <h4 className="font-bold mb-3 text-gray-800">Launch Videos ({company.launch_videos.length})</h4>
+                          <div className="space-y-2">
+                            {company.launch_videos.map((video, idx) => (
+                              <div key={idx} className="bg-gray-100 p-3 rounded text-sm border-l-4 border-blue-500">
+                                <div className="font-semibold text-gray-800 truncate mb-1">{video.url}</div>
+                                {video.metrics ? (
+                                  <div className="grid grid-cols-3 gap-4 text-gray-700">
+                                    <div>👍 <span className="font-bold">{video.metrics.likes}</span> likes</div>
+                                    <div>👁️ <span className="font-bold">{video.metrics.views}</span> views</div>
+                                    <div>📱 <span className="font-bold">{video.platform}</span></div>
+                                  </div>
+                                ) : video.error ? (
+                                  <div className="text-red-600">Error: {video.error}</div>
+                                ) : (
+                                  <div className="text-gray-500">Loading metrics...</div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
                       )}
-                    </td>
-                    <td className="border border-gray-300 px-4 py-2 space-x-2">
-                      <button
-                        onClick={() => enrichSocialMetrics(company)}
-                        disabled={enriching === company.id}
-                        className="bg-blue-500 text-white px-3 py-1 rounded hover:bg-blue-600 disabled:bg-gray-400 text-sm"
-                      >
-                        {enriching === company.id ? 'Enriching...' : 'Social'}
-                      </button>
-                      <button
-                        onClick={() => enrichFundraising(company)}
-                        disabled={enriching === company.id}
-                        className="bg-purple-500 text-white px-3 py-1 rounded hover:bg-purple-600 disabled:bg-gray-400 text-sm"
-                      >
-                        {enriching === company.id ? 'Enriching...' : 'Funding'}
-                      </button>
-                      <button
-                        onClick={() => generateDMDraft(company)}
-                        className="bg-green-500 text-white px-3 py-1 rounded hover:bg-green-600 text-sm"
-                      >
-                        DM Draft
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+
+                      {/* Fundraising Data */}
+                      {company.fundraising && (
+                        <div className="bg-white p-4 rounded border border-gray-300">
+                          <h4 className="font-bold mb-2 text-gray-800">Fundraising Data</h4>
+                          <div className="space-y-2 text-sm text-gray-700">
+                            <div>📊 Stage: <span className="font-semibold">{company.fundraising.stage || 'Unknown'}</span></div>
+                            <div>💵 Total Raised: <span className="font-semibold">{formatFundingAmount(company.fundraising.total_funding)}</span></div>
+                            {company.fundraising.fundraises && company.fundraising.fundraises.length > 0 && (
+                              <div className="mt-2">
+                                <div className="font-semibold mb-1">Funding Rounds:</div>
+                                {company.fundraising.fundraises.map((round, idx) => (
+                                  <div key={idx} className="bg-green-50 p-2 rounded text-xs ml-2">
+                                    {round.round_type}: {formatFundingAmount(round.amount)} ({round.announced_date})
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Contact Information */}
+                      {company.contacts && company.contacts.length > 0 && (
+                        <div className="bg-white p-4 rounded border border-gray-300">
+                          <h4 className="font-bold mb-2 text-gray-800">Contacts ({company.contacts.length})</h4>
+                          <div className="space-y-2">
+                            {company.contacts.map((contact, idx) => (
+                              <div key={idx} className="bg-blue-50 p-3 rounded text-sm border-l-4 border-blue-500">
+                                <div className="font-semibold text-gray-800">{contact.name}</div>
+                                <div className="text-gray-600 text-xs">{contact.title}</div>
+                                <div className="mt-2 space-y-1 text-xs">
+                                  {contact.email && <div>✉️ <a href={`mailto:${contact.email}`} className="text-blue-600 hover:underline">{contact.email}</a></div>}
+                                  {contact.phone && <div>📞 {contact.phone}</div>}
+                                  {contact.linkedin_url && <div>💼 <a href={contact.linkedin_url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">LinkedIn</a></div>}
+                                  {contact.twitter_handle && <div>𝕏 <a href={`https://x.com/${contact.twitter_handle}`} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">@{contact.twitter_handle}</a></div>}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
