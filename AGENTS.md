@@ -4,67 +4,73 @@ Guidelines for agentic coding agents operating in the LaFund Dashboard repositor
 
 ## Project Overview
 
-LaFund Dashboard is a full-stack web application for tracking startup fundraises and monitoring social media engagement. It uses a **React 18 + Tailwind CSS** frontend and a **FastAPI** backend with PostgreSQL.
+LaFund Dashboard is a full-stack web application for tracking startup fundraises and monitoring social media engagement. It uses **React 18 + Tailwind CSS** frontend and **FastAPI + Python 3.11** backend with in-memory demo storage.
+
+**Key Features:**
+- Launch video tracking from X (Twitter) and LinkedIn
+- Engagement metrics display (likes, views, retweets, comments)
+- Fundraising data from Crunchbase integration
+- Contact enrichment via Apollo.io
+- AI-powered DM draft generation with Claude API
+- Graceful fallback to demo/mock data when APIs unavailable
 
 ## Build, Lint, and Test Commands
 
-### Frontend (React + Tailwind CSS)
+### Frontend (React 18 + Tailwind CSS)
 
 ```bash
+cd frontend
+
 # Development server (http://localhost:3000)
 npm start
 
 # Production build
 npm run build
 
-# Run tests (Jest)
+# Run all tests
 npm test
 
-# Run a single test file
-npm test -- components/DashboardTable.jsx
+# Run single test file
+npm test test_companies.js -- --testNamePattern="Company"
 
-# Run tests matching a pattern
-npm test -- --testNamePattern="Company"
+# Run tests matching pattern
+npm test -- --testNamePattern="enrich"
 ```
-
-**Location:** `frontend/` directory
 
 ### Backend (FastAPI + Python 3.11)
 
 ```bash
+cd backend
+
 # Development server (http://localhost:8000)
-make run-backend
-# or: cd backend && uvicorn main:app --reload
+uvicorn main:app --reload
 
 # Run all tests
-make test
-# or: cd backend && pytest
+pytest
 
-# Run a single test file
-pytest backend/test_companies.py
+# Run single test file
+pytest test_companies.py
 
-# Run a single test
-pytest backend/test_companies.py::test_get_companies
+# Run single test function
+pytest test_companies.py::test_get_companies
 
-# Run tests with verbose output
-pytest -v backend/
+# Run tests matching pattern with verbose output
+pytest -v -k "enrich"
 
-# Code formatting (Black - line length 100)
-black backend/
+# Code formatting (Black, line length 100)
+black .
 
-# Linting (Pylint - disables missing-docstring)
-pylint backend/ --disable=missing-docstring
+# Linting (Pylint, disable missing-docstring)
+pylint . --disable=missing-docstring
 ```
-
-**Location:** `backend/` directory
 
 ### Combined
 
 ```bash
-# Using Makefile
-make dev-setup      # Initial setup
-make test           # Run backend tests
-make clean          # Clean build artifacts
+make run-backend      # Start FastAPI backend
+make run-frontend     # Start React frontend  
+make test             # Run backend tests
+make clean            # Clean build artifacts
 ```
 
 ## Code Style Guidelines
@@ -209,7 +215,7 @@ try {
 - Frontend: 3000 (React dev server)
 
 **Environment Variables:** Copy `.env.example` to `.env`
-- Required keys: `CRUNCHBASE_API_KEY`, `TWITTER_BEARER_TOKEN`, `APOLLO_API_KEY`
+- Required keys: `CRUNCHBASE_API_KEY`, `TWITTER_BEARER_TOKEN`, `APOLLO_API_KEY`, `CLAUDE_API_KEY`, `LINKEDIN_API_KEY`
 
 ## Key Files & Directories
 

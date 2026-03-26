@@ -4,18 +4,20 @@ A modern web application for tracking startup fundraises and monitoring launch e
 
 ## Features
 
-- **Fundraise Aggregation**: Pull funding announcements from Crunchbase, Y Combinator, and other sources
-- **Social Media Tracking**: Monitor engagement (likes, views, comments) on X/Twitter and LinkedIn
-- **Contact Enrichment**: Automatically enrich company data with founder/key contact information
+- **Fundraise Aggregation**: Pull funding announcements from Crunchbase (via official API)
+- **Social Media Tracking**: Monitor engagement on X/Twitter and LinkedIn using Apify web scraping
+- **Contact Enrichment**: Automatically enrich company data with founder/key contact information using Apify
 - **Smart Outreach**: Generate personalized DM drafts for underperforming launches
 - **Responsive Dashboard**: Modern UI for viewing all metrics in one place
+- **Web Scraping**: Powered by Apify for reliable data extraction
 
 ## Tech Stack
 
 - **Backend**: Python 3.11 + FastAPI
 - **Frontend**: React 18 + Tailwind CSS
 - **Deployment**: Docker + Dev Containers
-- **APIs**: X API, LinkedIn API, Crunchbase API, Apollo.io
+- **Data Extraction**: Apify actors (Twitter, LinkedIn, Web Content)
+- **Fundraising Data**: Crunchbase API
 
 ## Quick Start with Dev Containers
 
@@ -112,12 +114,29 @@ lafund_dashboard/
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `CRUNCHBASE_API_KEY` | Crunchbase API key | No |
-| `TWITTER_BEARER_TOKEN` | Twitter API v2 bearer token | No |
-| `APOLLO_API_KEY` | Apollo.io API key | No |
+| `APIFY_API_TOKEN` | Apify API token (for Twitter, LinkedIn, lead gen) | Yes (for live data) |
+| `CRUNCHBASE_API_KEY` | Crunchbase API key (for fundraising data) | No (demo data fallback) |
+| `CLAUDE_API_KEY` | Claude API key (for AI draft generation) | No (demo fallback) |
 | `CORS_ORIGINS` | Allowed CORS origins | No (defaults to localhost) |
 | `DEBUG` | Enable debug mode | No |
 | `DATABASE_URL` | Database connection URL | No (SQLite by default) |
+
+### Getting API Keys
+
+**Apify** (Required for live data):
+1. Sign up at https://apify.com
+2. Get your API token from Account Settings
+3. Add to `.env`: `APIFY_API_TOKEN=your_token`
+
+**Crunchbase** (Optional for fundraising data):
+1. Sign up at https://crunchbase.com/api
+2. Get your API key
+3. Add to `.env`: `CRUNCHBASE_API_KEY=your_key`
+
+**Claude** (Optional for AI drafts):
+1. Sign up at https://anthropic.com
+2. Get your API key
+3. Add to `.env`: `CLAUDE_API_KEY=your_key`
 
 ## Development
 
@@ -156,50 +175,39 @@ npm test
 
 ## Integration Guide
 
-### Adding Crunchbase Integration
+### Using Apify for Web Scraping
+
+This project uses **Apify actors** for all web scraping needs:
+
+**Available Apify Integrations:**
+- **Tweet Scraper** (`apidojo/tweet-scraper`) - Search tweets, engagement metrics
+- **LinkedIn Profile Scraper** (`apimaestro/linkedin-posts-search-scraper-no-cookies`) - Extract posts and company data
+- **Leads Finder** (`code_crafter/leads-finder`) - Find founder contacts and decision makers
+- **Website Content Crawler** (`apify/website-content-crawler`) - Extract company website data
+
+**How to use:**
+
+1. Get an Apify API token: https://apify.com
+2. Add to `.env`: `APIFY_API_TOKEN=your_token`
+3. The backend will automatically use Apify actors for:
+   - Twitter/X engagement tracking
+   - LinkedIn profile and post scraping
+   - Contact enrichment and lead finding
+
+**Demo Mode:**
+All integrations gracefully fall back to demo data when Apify token is not configured, so you can test the UI without API keys!
+
+### Adding Crunchbase Integration (Optional)
 
 1. Get API key from https://crunchbase.com/api
 2. Add to `.env`: `CRUNCHBASE_API_KEY=your_key`
-3. In `backend/services/`, create `crunchbase.py`:
+3. The backend will automatically use it in `/backend/services/crunchbase.py`
 
-```python
-import httpx
-from config import settings
+### Adding Claude Integration (Optional)
 
-async def search_fundraise(company_name: str):
-    headers = {"X-API-Token": settings.CRUNCHBASE_API_KEY}
-    async with httpx.AsyncClient() as client:
-        response = await client.get(
-            "https://api.crunchbase.com/...",
-            headers=headers,
-            params={"name": company_name}
-        )
-    return response.json()
-```
-
-### Adding X API Integration
-
-1. Get API credentials from https://developer.twitter.com
-2. Add to `.env`: `TWITTER_BEARER_TOKEN=your_token`
-3. In `backend/services/`, create `twitter.py`:
-
-```python
-import tweepy
-from config import settings
-
-client = tweepy.Client(bearer_token=settings.TWITTER_BEARER_TOKEN)
-
-async def search_launch_videos(company_name: str):
-    query = f"{company_name} launch video -is:retweet"
-    tweets = client.search_recent_tweets(query=query, max_results=10)
-    return tweets.data
-```
-
-### Adding Contact Enrichment
-
-1. Get API key from https://apollo.io
-2. Add to `.env`: `APOLLO_API_KEY=your_key`
-3. In `backend/routers/enrichment.py`, integrate Apollo lookup
+1. Get API key from https://anthropic.com
+2. Add to `.env`: `CLAUDE_API_KEY=your_key`
+3. The backend will use it for AI-powered DM draft generation in `/backend/routers/drafts.py`
 
 ## Deployment
 

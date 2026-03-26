@@ -32,7 +32,29 @@ function DashboardTable({ refreshTrigger }) {
     setEnriching(company.id);
     try {
       const response = await axios.post(`${API_BASE}/companies/${company.id}/enrich-social`);
-      const updated = { ...company, ...response.data.metrics };
+      // The response includes metrics from the backend (twitter search results)
+      const twitterMetrics = response.data.metrics;
+      
+      // Convert tweets to launch_videos format for display
+      const launchVideos = twitterMetrics.tweets ? twitterMetrics.tweets.map(tweet => ({
+        url: tweet.url,
+        platform: 'x',
+        metrics: {
+          likes: tweet.likes || 0,
+          views: tweet.views || 0,
+          retweets: tweet.retweets || 0,
+          replies: tweet.replies || 0,
+        },
+        tweet_id: tweet.id,
+        author: tweet.author,
+        text: tweet.text,
+      })) : [];
+      
+      const updated = {
+        ...company,
+        social_metrics: twitterMetrics,
+        launch_videos: launchVideos,
+      };
       setCompanies(companies.map(c => c.id === company.id ? updated : c));
       alert('Social metrics enriched! Check the company details.');
     } catch (error) {

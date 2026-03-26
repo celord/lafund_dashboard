@@ -1,12 +1,11 @@
 """
-X (Twitter) API integration service
+X (Twitter) integration using Apify Tweet Scraper
 Handles searching for launch videos and engagement metrics
 """
 
-import httpx
-import asyncio
 from datetime import datetime
 from typing import Optional, Dict, List
+from apify_client import ApifyClient
 from config import settings
 
 
@@ -16,9 +15,25 @@ class TwitterAPIError(Exception):
     pass
 
 
+def _is_apify_configured() -> bool:
+    """Check if Apify API token is properly configured"""
+    return bool(
+        settings.APIFY_API_TOKEN
+        and settings.APIFY_API_TOKEN != "your_apify_api_token_here"
+        and settings.APIFY_API_TOKEN != ""
+    )
+
+
+def _get_apify_client() -> ApifyClient:
+    """Initialize Apify client with API token"""
+    if not _is_apify_configured():
+        raise TwitterAPIError("APIFY_API_TOKEN not configured")
+    return ApifyClient(settings.APIFY_API_TOKEN)
+
+
 async def search_launch_videos(company_name: str, handle: Optional[str] = None) -> Dict:
     """
-    Search for launch videos on X (Twitter) for a company
+    Search for launch videos on X (Twitter) using Apify Tweet Scraper
 
     Args:
         company_name: Name of the company
@@ -27,12 +42,12 @@ async def search_launch_videos(company_name: str, handle: Optional[str] = None) 
     Returns:
         Dict with video tweets and engagement metrics
     """
-    if not settings.TWITTER_BEARER_TOKEN:
-        # Return mock data for demo when API is not configured
+    if not _is_apify_configured():
+        # Return demo data when API not configured
         return {
             "status": "demo_mode",
             "company": company_name,
-            "message": "Twitter API not configured - showing demo data",
+            "message": "Apify API not configured - showing demo data",
             "videos_found": 2,
             "tweets": [
                 {
@@ -62,80 +77,105 @@ async def search_launch_videos(company_name: str, handle: Optional[str] = None) 
             ],
         }
 
-    headers = {
-        "Authorization": f"Bearer {settings.TWITTER_BEARER_TOKEN}",
-        "User-Agent": "LaFund-Dashboard/1.0",
-    }
-
-    # Search query for launch videos
-    query = f'"{company_name}" (launch OR announcement) has:videos -is:retweet'
-
-    params = {
-        "query": query,
-        "max_results": 10,
-        "tweet.fields": "public_metrics,created_at,author_id",
-        "expansions": "author_id",
-        "user.fields": "username,verified",
-        "media.fields": "url",
-    }
-
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                "https://api.twitter.com/2/tweets/search/recent",
-                headers=headers,
-                params=params,
-                timeout=10.0,
-            )
+        client = _get_apify_client()
 
-            if response.status_code != 200:
-                raise TwitterAPIError(
-                    f"Twitter API error: {response.status_code} - {response.text}"
-                )
+        # Build search query
+        search_term = handle if handle else company_name
 
-            data = response.json()
+        # Apify Tweet Scraper expects specific input format
+        # Use searchTerms instead of queries for better compatibility
+        run = client.actor("apidojo/tweet-scraper").call(
+            run_input={
+                "searchTerms": [search_term],  # Search for the company/handle name
+                "maxTweetsPerSearch": 20,
+                "language": "en",
+            }
+        )
 
-            # Format response
-            tweets = data.get("data", [])
-            includes = data.get("includes", {})
-            users = {u["id"]: u for u in includes.get("users", [])}
+        # Extract results
+        dataset_client = client.dataset(run["defaultDatasetId"])
+        items = dataset_client.list_items().items
 
-            formatted_tweets = []
-            for tweet in tweets:
-                author = users.get(tweet.get("author_id"), {})
-                metrics = tweet.get("public_metrics", {})
-
-                formatted_tweets.append(
-                    {
-                        "id": tweet["id"],
-                        "text": tweet["text"],
-                        "created_at": tweet.get("created_at"),
-                        "author": author.get("username"),
-                        "author_verified": author.get("verified"),
-                        "likes": metrics.get("like_count", 0),
-                        "retweets": metrics.get("retweet_count", 0),
-                        "replies": metrics.get("reply_count", 0),
-                        "views": metrics.get("impression_count", 0),
-                        "url": f"https://twitter.com/{author.get('username')}/status/{tweet['id']}",
-                    }
-                )
-
+        if not items:
             return {
-                "status": "success",
+                "status": "no_data",
                 "company": company_name,
-                "videos_found": len(formatted_tweets),
-                "tweets": formatted_tweets,
+                "message": f"No tweets found for {company_name}",
+                "videos_found": 0,
+                "tweets": [],
             }
 
-    except asyncio.TimeoutError:
-        raise TwitterAPIError("Twitter API request timed out")
-    except httpx.RequestError as e:
-        raise TwitterAPIError(f"Request error: {str(e)}")
+        # Format tweets - filter for ones with media/videos
+        formatted_tweets = []
+        for tweet in items:
+            # Check if tweet has media (videos, images, etc)
+            has_media = tweet.get("media") or tweet.get("video") or tweet.get("photos")
+
+            # Extract metrics - handle various field name formats
+            likes = tweet.get("likeCount") or tweet.get("likes") or 0
+            retweets = tweet.get("retweetCount") or tweet.get("retweets") or 0
+            replies = tweet.get("replyCount") or tweet.get("replies") or 0
+            views = tweet.get("viewCount") or tweet.get("views") or 0
+
+            # Ensure they're integers
+            try:
+                likes = int(likes) if likes else 0
+                retweets = int(retweets) if retweets else 0
+                replies = int(replies) if replies else 0
+                views = int(views) if views else 0
+            except (ValueError, TypeError):
+                likes = retweets = replies = views = 0
+
+            formatted_tweet = {
+                "id": tweet.get("id", ""),
+                "text": tweet.get("text", ""),
+                "created_at": tweet.get("createdAt", ""),
+                "author": tweet.get("author", {}).get("name", "")
+                if isinstance(tweet.get("author"), dict)
+                else tweet.get("author", ""),
+                "author_verified": tweet.get("author", {}).get("isBlueVerified", False)
+                if isinstance(tweet.get("author"), dict)
+                else False,
+                "likes": likes,
+                "retweets": retweets,
+                "replies": replies,
+                "views": views,
+                "url": tweet.get("url", ""),
+                "has_media": has_media,
+            }
+
+            # Include all tweets (even without media) but prioritize ones with media
+            formatted_tweets.append(formatted_tweet)
+
+        # Sort by media first, then by engagement
+        formatted_tweets.sort(
+            key=lambda x: (not x["has_media"], -(x["views"] + x["likes"])),
+            reverse=False,
+        )
+
+        return {
+            "status": "success",
+            "company": company_name,
+            "videos_found": sum(1 for t in formatted_tweets if t["has_media"]),
+            "tweets": formatted_tweets[:10],  # Return top 10
+        }
+
+    except Exception as e:
+        # Graceful fallback
+        return {
+            "status": "error",
+            "company": company_name,
+            "message": f"Failed to search Twitter: {str(e)}",
+            "error": str(e),
+            "videos_found": 0,
+            "tweets": [],
+        }
 
 
 async def get_engagement_metrics(tweet_id: str) -> Dict:
     """
-    Get detailed engagement metrics for a specific tweet
+    Get detailed engagement metrics for a specific tweet using Apify
 
     Args:
         tweet_id: The Twitter tweet ID
@@ -143,12 +183,12 @@ async def get_engagement_metrics(tweet_id: str) -> Dict:
     Returns:
         Dict with engagement metrics
     """
-    if not settings.TWITTER_BEARER_TOKEN:
-        # Return demo data when API is not configured
+    if not _is_apify_configured():
+        # Return demo data when API not configured
         return {
             "status": "demo_mode",
             "tweet_id": tweet_id,
-            "message": "Twitter API not configured - showing demo data",
+            "message": "Apify API not configured - showing demo data",
             "likes": 1250,
             "retweets": 445,
             "replies": 78,
@@ -157,45 +197,53 @@ async def get_engagement_metrics(tweet_id: str) -> Dict:
             "last_updated": datetime.now().isoformat(),
         }
 
-    headers = {"Authorization": f"Bearer {settings.TWITTER_BEARER_TOKEN}"}
-
-    params = {"tweet.fields": "public_metrics,created_at"}
-
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"https://api.twitter.com/2/tweets/{tweet_id}",
-                headers=headers,
-                params=params,
-                timeout=10.0,
-            )
+        client = _get_apify_client()
 
-            if response.status_code != 200:
-                raise TwitterAPIError(
-                    f"Failed to get tweet metrics: {response.status_code}"
-                )
+        # Use Apify Tweet Scraper to get single tweet
+        run = client.actor("apidojo/tweet-scraper").call(
+            run_input={
+                "queries": [f"tweet_id:{tweet_id}"],
+                "maxTweets": 1,
+            }
+        )
 
-            tweet = response.json()["data"]
-            metrics = tweet.get("public_metrics", {})
+        # Extract results
+        dataset_client = client.dataset(run["defaultDatasetId"])
+        items = dataset_client.list_items().items
 
+        if not items:
             return {
-                "status": "success",
+                "status": "not_found",
                 "tweet_id": tweet_id,
-                "likes": metrics.get("like_count", 0),
-                "retweets": metrics.get("retweet_count", 0),
-                "replies": metrics.get("reply_count", 0),
-                "views": metrics.get("impression_count", 0),
-                "created_at": tweet.get("created_at"),
-                "last_updated": datetime.now().isoformat(),
+                "message": f"Tweet {tweet_id} not found",
             }
 
+        tweet = items[0]
+
+        return {
+            "status": "success",
+            "tweet_id": tweet_id,
+            "likes": tweet.get("likeCount", 0),
+            "retweets": tweet.get("retweetCount", 0),
+            "replies": tweet.get("replyCount", 0),
+            "views": tweet.get("viewCount", 0),
+            "created_at": tweet.get("createdAt"),
+            "last_updated": datetime.now().isoformat(),
+        }
+
     except Exception as e:
-        raise TwitterAPIError(f"Error getting engagement metrics: {str(e)}")
+        return {
+            "status": "error",
+            "tweet_id": tweet_id,
+            "message": f"Failed to get tweet metrics: {str(e)}",
+            "error": str(e),
+        }
 
 
 async def search_company_mention(company_name: str, days_back: int = 7) -> Dict:
     """
-    Search for recent mentions of a company (fundraise announcements)
+    Search for recent mentions of a company (fundraise announcements) using Apify
 
     Args:
         company_name: Name of the company
@@ -204,12 +252,12 @@ async def search_company_mention(company_name: str, days_back: int = 7) -> Dict:
     Returns:
         Dict with recent mentions
     """
-    if not settings.TWITTER_BEARER_TOKEN:
-        # Return demo data when API is not configured
+    if not _is_apify_configured():
+        # Return demo data when API not configured
         return {
             "status": "demo_mode",
             "company": company_name,
-            "message": "Twitter API not configured - showing demo data",
+            "message": "Apify API not configured - showing demo data",
             "mentions": 3,
             "tweets": [
                 {
@@ -230,59 +278,65 @@ async def search_company_mention(company_name: str, days_back: int = 7) -> Dict:
             ],
         }
 
-    headers = {"Authorization": f"Bearer {settings.TWITTER_BEARER_TOKEN}"}
-
-    # Search for fundraise/announcement mentions
-    query = f'"{company_name}" (fundraise OR "funding round" OR "seed round" OR "Series A") -is:retweet'
-
-    params = {
-        "query": query,
-        "max_results": 10,
-        "tweet.fields": "public_metrics,created_at",
-        "sort_order": "recency",
-    }
-
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                "https://api.twitter.com/2/tweets/search/recent",
-                headers=headers,
-                params=params,
-                timeout=10.0,
-            )
+        client = _get_apify_client()
 
-            if response.status_code != 200:
-                raise TwitterAPIError(f"Search failed: {response.status_code}")
+        # Search for fundraise mentions
+        query = f'"{company_name}" (fundraise OR "funding round" OR "seed round" OR "Series A")'
 
-            tweets = response.json().get("data", [])
-
-            return {
-                "status": "success",
-                "company": company_name,
-                "mentions": len(tweets),
-                "tweets": tweets,
+        run = client.actor("apidojo/tweet-scraper").call(
+            run_input={
+                "queries": [query],
+                "maxRequestsPerQuery": 1,
+                "maxTweets": 10,
             }
+        )
+
+        # Extract results
+        dataset_client = client.dataset(run["defaultDatasetId"])
+        items = dataset_client.list_items().items
+
+        return {
+            "status": "success",
+            "company": company_name,
+            "mentions": len(items),
+            "tweets": [
+                {
+                    "id": tweet.get("id", ""),
+                    "text": tweet.get("text", ""),
+                    "created_at": tweet.get("createdAt", ""),
+                }
+                for tweet in items
+            ],
+        }
 
     except Exception as e:
-        raise TwitterAPIError(f"Error searching mentions: {str(e)}")
+        return {
+            "status": "error",
+            "company": company_name,
+            "message": f"Failed to search mentions: {str(e)}",
+            "error": str(e),
+            "mentions": 0,
+            "tweets": [],
+        }
 
 
 async def get_tweet_by_id(tweet_id: str) -> Dict:
     """
-    Get a specific tweet by ID from X/Twitter
+    Get a specific tweet by ID using Apify
 
     Args:
-        tweet_id: The tweet ID (from URL like x.com/user/status/TWEET_ID)
+        tweet_id: The tweet ID
 
     Returns:
         Dict with tweet data and metrics
     """
-    if not settings.TWITTER_BEARER_TOKEN:
-        # Return mock data for demo
+    if not _is_apify_configured():
+        # Return demo data when API not configured
         return {
             "status": "demo_mode",
             "tweet_id": tweet_id,
-            "message": "Twitter API not configured - showing demo data",
+            "message": "Apify API not configured - showing demo data",
             "id": tweet_id,
             "text": "Check out our amazing launch video! 🚀",
             "created_at": "2024-03-01T10:00:00Z",
@@ -295,60 +349,50 @@ async def get_tweet_by_id(tweet_id: str) -> Dict:
             "url": f"https://x.com/demo_user/status/{tweet_id}",
         }
 
-    headers = {
-        "Authorization": f"Bearer {settings.TWITTER_BEARER_TOKEN}",
-        "User-Agent": "LaFund-Dashboard/1.0",
-    }
-
-    params = {
-        "tweet.fields": "public_metrics,created_at,author_id",
-        "expansions": "author_id",
-        "user.fields": "username,verified",
-    }
-
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"https://api.twitter.com/2/tweets/{tweet_id}",
-                headers=headers,
-                params=params,
-                timeout=10.0,
-            )
+        client = _get_apify_client()
 
-            if response.status_code != 200:
-                # Return demo data if tweet not found
-                return {
-                    "status": "not_found",
-                    "tweet_id": tweet_id,
-                    "message": f"Tweet {tweet_id} not found",
-                }
+        # Use Apify to get the tweet
+        run = client.actor("apidojo/tweet-scraper").call(
+            run_input={
+                "queries": [f"tweet_id:{tweet_id}"],
+                "maxTweets": 1,
+            }
+        )
 
-            data = response.json()
-            tweet = data.get("data", {})
-            includes = data.get("includes", {})
-            users = {u["id"]: u for u in includes.get("users", [])}
+        # Extract results
+        dataset_client = client.dataset(run["defaultDatasetId"])
+        items = dataset_client.list_items().items
 
-            author = users.get(tweet.get("author_id"), {})
-            metrics = tweet.get("public_metrics", {})
-
+        if not items:
             return {
-                "status": "success",
-                "id": tweet["id"],
-                "text": tweet.get("text"),
-                "created_at": tweet.get("created_at"),
-                "author": author.get("username"),
-                "author_verified": author.get("verified", False),
-                "likes": metrics.get("like_count", 0),
-                "retweets": metrics.get("retweet_count", 0),
-                "replies": metrics.get("reply_count", 0),
-                "views": metrics.get("impression_count", 0),
-                "url": f"https://x.com/{author.get('username', 'user')}/status/{tweet['id']}",
+                "status": "not_found",
                 "tweet_id": tweet_id,
+                "message": f"Tweet {tweet_id} not found",
             }
 
-    except asyncio.TimeoutError:
-        raise TwitterAPIError("Twitter API request timed out")
-    except httpx.RequestError as e:
-        raise TwitterAPIError(f"Request error: {str(e)}")
+        tweet = items[0]
+        author = tweet.get("author", {})
+
+        return {
+            "status": "success",
+            "id": tweet.get("id", tweet_id),
+            "text": tweet.get("text", ""),
+            "created_at": tweet.get("createdAt", ""),
+            "author": author.get("name", ""),
+            "author_verified": author.get("isBlueVerified", False),
+            "likes": tweet.get("likeCount", 0),
+            "retweets": tweet.get("retweetCount", 0),
+            "replies": tweet.get("replyCount", 0),
+            "views": tweet.get("viewCount", 0),
+            "url": tweet.get("url", ""),
+            "tweet_id": tweet_id,
+        }
+
     except Exception as e:
-        raise TwitterAPIError(f"Error getting tweet: {str(e)}")
+        return {
+            "status": "error",
+            "tweet_id": tweet_id,
+            "message": f"Failed to get tweet: {str(e)}",
+            "error": str(e),
+        }

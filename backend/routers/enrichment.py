@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from typing import Optional
 
-from services import apollo, crunchbase
+from services import apollo, crunchbase, apify
 
 router = APIRouter()
 
@@ -64,3 +64,52 @@ async def crunchbase_lookup(name: str = Query(..., description="Company name")):
         return results
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lookup error: {str(e)}")
+
+
+@router.get("/apify-linkedin-profile")
+async def apify_linkedin_profile(
+    url: str = Query(..., description="LinkedIn profile URL"),
+):
+    """Scrape LinkedIn profile data using Apify"""
+    try:
+        results = await apify.scrape_linkedin_profile(url)
+        return results
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"LinkedIn scrape error: {str(e)}")
+
+
+@router.get("/apify-company-website")
+async def apify_company_website(
+    url: str = Query(..., description="Company website URL"),
+    extract_emails: bool = Query(True, description="Extract email addresses"),
+):
+    """Scrape company website for contact info using Apify"""
+    try:
+        results = await apify.scrape_company_website(url, extract_emails)
+        return results
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Website scrape error: {str(e)}")
+
+
+@router.get("/apify-company-search")
+async def apify_company_search(
+    name: str = Query(..., description="Company name to search"),
+):
+    """Search for company information using Apify web search"""
+    try:
+        results = await apify.search_company_info(name)
+        return results
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Search error: {str(e)}")
+
+
+@router.get("/apify-crunchbase-data")
+async def apify_crunchbase_data(domain: str = Query(..., description="Company domain")):
+    """Scrape Crunchbase data using Apify as fallback"""
+    try:
+        results = await apify.get_company_crunchbase_data(domain)
+        return results
+    except Exception as e:
+        raise HTTPException(
+            status_code=500, detail=f"Crunchbase scrape error: {str(e)}"
+        )

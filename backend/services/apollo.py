@@ -1,22 +1,38 @@
 """
-Apollo.io API integration service
+Contact enrichment using Apify Leads Finder
 Handles contact enrichment and person/company lookup
 """
 
-import httpx
 from typing import Dict, Optional, List
+from apify_client import ApifyClient
 from config import settings
 
 
-class ApolloAPIError(Exception):
-    """Custom exception for Apollo API errors"""
+class LeadsAPIError(Exception):
+    """Custom exception for Leads API errors"""
 
     pass
 
 
+def _is_apify_configured() -> bool:
+    """Check if Apify API token is properly configured"""
+    return bool(
+        settings.APIFY_API_TOKEN
+        and settings.APIFY_API_TOKEN != "your_apify_api_token_here"
+        and settings.APIFY_API_TOKEN != ""
+    )
+
+
+def _get_apify_client() -> ApifyClient:
+    """Initialize Apify client with API token"""
+    if not _is_apify_configured():
+        raise LeadsAPIError("APIFY_API_TOKEN not configured")
+    return ApifyClient(settings.APIFY_API_TOKEN)
+
+
 async def enrich_company_contacts(company_domain: str) -> Dict:
     """
-    Enrich a company with contact information from Apollo.io
+    Enrich a company with contact information using Apify Leads Finder
 
     Args:
         company_domain: Company domain (e.g., 'example.com')
@@ -24,91 +40,98 @@ async def enrich_company_contacts(company_domain: str) -> Dict:
     Returns:
         Dict with enriched contact data
     """
-    if not settings.APOLLO_API_KEY:
-        # Return mock data for demo
+    if not _is_apify_configured():
+        # Return demo data for demo mode
         return {
             "status": "demo_mode",
-            "message": "Apollo API not configured",
-            "mock_data": {
-                "domain": company_domain,
-                "contacts": [
-                    {
-                        "name": "John Doe",
-                        "title": "Founder & CEO",
-                        "email": f"john@{company_domain}",
-                        "phone": "+1-555-0100",
-                        "linkedin_url": "https://linkedin.com/in/johndoe",
-                        "twitter_handle": "@johndoe",
-                        "confidence_score": 0.95,
-                    },
-                    {
-                        "name": "Jane Smith",
-                        "title": "Head of Growth",
-                        "email": f"jane@{company_domain}",
-                        "phone": "+1-555-0101",
-                        "linkedin_url": "https://linkedin.com/in/janesmith",
-                        "twitter_handle": "@janesmith",
-                        "confidence_score": 0.92,
-                    },
-                ],
-            },
+            "message": "Apify API not configured - showing demo data",
+            "domain": company_domain,
+            "contacts_found": 2,
+            "contacts": [
+                {
+                    "name": "John Doe",
+                    "title": "Founder & CEO",
+                    "email": f"john@{company_domain}",
+                    "phone": "+1-555-0100",
+                    "linkedin_url": "https://linkedin.com/in/johndoe",
+                    "twitter_handle": "@johndoe",
+                    "confidence_score": 0.95,
+                },
+                {
+                    "name": "Jane Smith",
+                    "title": "Head of Growth",
+                    "email": f"jane@{company_domain}",
+                    "phone": "+1-555-0101",
+                    "linkedin_url": "https://linkedin.com/in/janesmith",
+                    "twitter_handle": "@janesmith",
+                    "confidence_score": 0.92,
+                },
+            ],
         }
 
-    headers = {"Content-Type": "application/json", "X-Api-Key": settings.APOLLO_API_KEY}
-
-    payload = {
-        "domain": company_domain,
-        "limit": 10,  # Get up to 10 contacts
-    }
-
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                "https://api.apollo.io/v1/contacts/enrichment",
-                headers=headers,
-                json=payload,
-                timeout=10.0,
-            )
+        client = _get_apify_client()
 
-            if response.status_code != 200:
-                raise ApolloAPIError(
-                    f"Apollo API error: {response.status_code} - {response.text}"
-                )
+        # Use Apify Leads Finder to get contacts
+        run = client.actor("code_crafter/leads-finder").call(
+            run_input={
+                "search_term": company_domain,
+                "max_results": 10,
+            }
+        )
 
-            data = response.json()
+        # Extract results
+        dataset_client = client.dataset(run["defaultDatasetId"])
+        items = dataset_client.list_items().items
 
-            contacts = []
-            for person in data.get("people", []):
-                contacts.append(
-                    {
-                        "name": person.get("name"),
-                        "title": person.get("title"),
-                        "email": person.get("email"),
-                        "phone": person.get("phone_number"),
-                        "linkedin_url": person.get("linkedin_url"),
-                        "twitter_handle": person.get("twitter_url", "").replace(
-                            "https://twitter.com/", "@"
-                        ),
-                        "confidence_score": person.get("email_confidence_score", 0),
-                    }
-                )
-
+        if not items:
             return {
-                "status": "success",
+                "status": "no_data",
                 "domain": company_domain,
-                "contacts_found": len(contacts),
-                "contacts": contacts,
+                "message": f"No contacts found for {company_domain}",
+                "contacts_found": 0,
+                "contacts": [],
             }
 
-    except httpx.RequestError as e:
-        raise ApolloAPIError(f"Request error: {str(e)}")
+        # Format contacts
+        contacts = []
+        for lead in items[:10]:
+            contacts.append(
+                {
+                    "name": lead.get("name", ""),
+                    "title": lead.get("title", ""),
+                    "email": lead.get("email", ""),
+                    "phone": lead.get("phone", ""),
+                    "linkedin_url": lead.get("linkedin", ""),
+                    "twitter_handle": lead.get("twitter", "").replace(
+                        "https://twitter.com/", "@"
+                    ),
+                    "confidence_score": lead.get("confidence_score", 0.8),
+                }
+            )
+
+        return {
+            "status": "success",
+            "domain": company_domain,
+            "contacts_found": len(contacts),
+            "contacts": contacts,
+        }
+
     except Exception as e:
-        raise ApolloAPIError(f"Error enriching contacts: {str(e)}")
+        # Graceful fallback to demo data
+        return {
+            "status": "error",
+            "domain": company_domain,
+            "message": f"Failed to find contacts: {str(e)}",
+            "error": str(e),
+            "contacts_found": 0,
+            "contacts": [],
+        }
 
 
 async def search_founder_by_email(email: str) -> Dict:
     """
-    Get founder information using their email
+    Get founder information using their email via LinkedIn scraping
 
     Args:
         email: Founder's email address
@@ -116,10 +139,10 @@ async def search_founder_by_email(email: str) -> Dict:
     Returns:
         Dict with founder information
     """
-    if not settings.APOLLO_API_KEY:
+    if not _is_apify_configured():
         return {
             "status": "demo_mode",
-            "message": "Apollo API not configured - showing demo data",
+            "message": "Apify API not configured - showing demo data",
             "email": email,
             "person": {
                 "name": "Demo Founder",
@@ -132,45 +155,58 @@ async def search_founder_by_email(email: str) -> Dict:
             },
         }
 
-    headers = {"Content-Type": "application/json", "X-Api-Key": settings.APOLLO_API_KEY}
-
-    payload = {"email": email}
-
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                "https://api.apollo.io/v1/people/match",
-                headers=headers,
-                json=payload,
-                timeout=10.0,
-            )
+        client = _get_apify_client()
 
-            if response.status_code != 200:
-                raise ApolloAPIError(f"Search failed: {response.status_code}")
+        # Search for the person by email domain
+        domain = email.split("@")[1]
 
-            person = response.json().get("person", {})
+        run = client.actor("code_crafter/leads-finder").call(
+            run_input={
+                "search_term": email,
+                "max_results": 1,
+            }
+        )
 
+        # Extract results
+        dataset_client = client.dataset(run["defaultDatasetId"])
+        items = dataset_client.list_items().items
+
+        if not items:
             return {
-                "status": "success",
+                "status": "not_found",
                 "email": email,
-                "person": {
-                    "name": person.get("name"),
-                    "title": person.get("title"),
-                    "company_name": person.get("company_name"),
-                    "company_domain": person.get("company_domain"),
-                    "phone": person.get("phone_number"),
-                    "linkedin": person.get("linkedin_url"),
-                    "twitter": person.get("twitter_url"),
-                },
+                "message": f"No person found with email {email}",
             }
 
+        person_data = items[0]
+
+        return {
+            "status": "success",
+            "email": email,
+            "person": {
+                "name": person_data.get("name", ""),
+                "title": person_data.get("title", ""),
+                "company_name": person_data.get("company", ""),
+                "company_domain": domain,
+                "phone": person_data.get("phone", ""),
+                "linkedin": person_data.get("linkedin", ""),
+                "twitter": person_data.get("twitter", ""),
+            },
+        }
+
     except Exception as e:
-        raise ApolloAPIError(f"Error searching by email: {str(e)}")
+        return {
+            "status": "error",
+            "email": email,
+            "message": f"Error searching by email: {str(e)}",
+            "error": str(e),
+        }
 
 
 async def find_company_decision_makers(company_domain: str) -> Dict:
     """
-    Find key decision makers (founders, C-suite) at a company
+    Find key decision makers (founders, C-suite) at a company using Apify
 
     Args:
         company_domain: Company domain
@@ -178,10 +214,10 @@ async def find_company_decision_makers(company_domain: str) -> Dict:
     Returns:
         List of decision makers with contact info
     """
-    if not settings.APOLLO_API_KEY:
+    if not _is_apify_configured():
         return {
             "status": "demo_mode",
-            "message": "Apollo API not configured - showing demo data",
+            "message": "Apify API not configured - showing demo data",
             "domain": company_domain,
             "decision_makers": 2,
             "people": [
@@ -204,48 +240,63 @@ async def find_company_decision_makers(company_domain: str) -> Dict:
             ],
         }
 
-    headers = {"Content-Type": "application/json", "X-Api-Key": settings.APOLLO_API_KEY}
-
-    # Search for people with senior titles
-    payload = {
-        "domain": company_domain,
-        "seniority_levels": ["founder", "c_suite", "vp"],
-        "limit": 20,
-    }
-
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                "https://api.apollo.io/v1/contacts/search",
-                headers=headers,
-                json=payload,
-                timeout=10.0,
-            )
+        client = _get_apify_client()
 
-            if response.status_code != 200:
-                raise ApolloAPIError(f"Search failed: {response.status_code}")
+        # Use Apify Leads Finder to find decision makers
+        run = client.actor("code_crafter/leads-finder").call(
+            run_input={
+                "search_term": company_domain,
+                "max_results": 20,
+            }
+        )
 
-            people = response.json().get("contacts", [])
+        # Extract results
+        dataset_client = client.dataset(run["defaultDatasetId"])
+        items = dataset_client.list_items().items
 
-            decision_makers = []
-            for person in people:
+        # Filter for senior roles (founders, C-level, VPs)
+        decision_makers = []
+        senior_keywords = [
+            "founder",
+            "ceo",
+            "cto",
+            "cfo",
+            "coo",
+            "president",
+            "vp ",
+            "vice president",
+        ]
+
+        for person in items:
+            title = (person.get("title", "") or "").lower()
+            if any(keyword in title for keyword in senior_keywords):
                 decision_makers.append(
                     {
-                        "name": person.get("name"),
-                        "title": person.get("title"),
-                        "seniority": person.get("seniority_level"),
-                        "email": person.get("email"),
-                        "phone": person.get("phone_number"),
-                        "linkedin": person.get("linkedin_url"),
+                        "name": person.get("name", ""),
+                        "title": person.get("title", ""),
+                        "seniority": "senior"
+                        if any(keyword in title for keyword in senior_keywords)
+                        else "standard",
+                        "email": person.get("email", ""),
+                        "phone": person.get("phone", ""),
+                        "linkedin": person.get("linkedin", ""),
                     }
                 )
 
-            return {
-                "status": "success",
-                "domain": company_domain,
-                "decision_makers": len(decision_makers),
-                "people": decision_makers,
-            }
+        return {
+            "status": "success",
+            "domain": company_domain,
+            "decision_makers": len(decision_makers),
+            "people": decision_makers[:10],  # Limit to 10
+        }
 
     except Exception as e:
-        raise ApolloAPIError(f"Error finding decision makers: {str(e)}")
+        return {
+            "status": "error",
+            "domain": company_domain,
+            "message": f"Error finding decision makers: {str(e)}",
+            "error": str(e),
+            "decision_makers": 0,
+            "people": [],
+        }

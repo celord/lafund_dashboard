@@ -116,9 +116,21 @@ async def search_fundraise(company_name: str) -> Dict:
             }
 
     except httpx.RequestError as e:
-        raise CrunchbaseAPIError(f"Request error: {str(e)}")
+        # Graceful fallback on error
+        return {
+            "status": "error",
+            "company": company_name,
+            "message": f"Failed to search Crunchbase: {str(e)}",
+            "error": str(e),
+        }
     except Exception as e:
-        raise CrunchbaseAPIError(f"Error searching fundraise: {str(e)}")
+        # Graceful fallback on error
+        return {
+            "status": "error",
+            "company": company_name,
+            "message": f"Failed to search Crunchbase: {str(e)}",
+            "error": str(e),
+        }
 
 
 async def get_company_details(company_id: str) -> Dict:
@@ -162,7 +174,13 @@ async def get_company_details(company_id: str) -> Dict:
             return {"status": "success", "data": response.json()}
 
     except Exception as e:
-        raise CrunchbaseAPIError(f"Error getting company details: {str(e)}")
+        # Graceful fallback on error
+        return {
+            "status": "error",
+            "company_id": company_id,
+            "message": f"Failed to get company details: {str(e)}",
+            "error": str(e),
+        }
 
 
 async def search_yc_companies() -> Dict:
